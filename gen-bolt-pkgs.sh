@@ -46,7 +46,11 @@ Options:
   --ralfpack-bin PATH             Path to ralfpack binary (default: /usr/bin/ralfpack)
 
   SBOM Configuration:
-  --enable-sbom                   Enable SPDX SBOM generation (can also be set via ENABLE_SBOM=1 in config.env)
+  --gather-sbom                   Enable SPDX SBOM generation (can also be set via GATHER_SBOM="true" in config.env)
+  CVE Configuration:
+  --gather-cve                    Enable CVE generation (can also be set via GATHER_CVE="true" in config.env)
+  License PDF Configuration:
+  --gather-license-pdf            Enable LICENSE PDF generation (can also be set via GATHER_LICNESE_PDF="true" in config.env)
 
 Examples:
   # Use default configuration file
@@ -212,9 +216,17 @@ parse_args() {
                 CLI_RALFPACK_BIN="$2"
                 shift 2
                 ;;
-            --enable-sbom)
-                CLI_ENABLE_SBOM="1"
-                shift
+            --gather-sbom)
+                CLI_GATHER_SBOM="$2"
+                shift 2
+                ;;
+            --gather-cve)
+                CLI_GATHER_CVE="$2"
+                shift 2
+                ;;
+            --gather-license-pdf)
+                CLI_GATHER_LICNESE_PDF="$2"
+                shift 2
                 ;;
             *)
                 echo "Error: Unknown option: $1"
@@ -263,7 +275,9 @@ source "$CONFIG_FILE"
 [ -n "$CLI_KEY_FORMAT" ] && KEY_FORMAT="$CLI_KEY_FORMAT"
 [ -n "$CLI_MANIFEST_FILE" ] && MANIFEST_FILE="$CLI_MANIFEST_FILE"
 [ -n "$CLI_RALFPACK_BIN" ] && RALFPACK_BIN="$CLI_RALFPACK_BIN"
-[ -n "$CLI_ENABLE_SBOM" ] && ENABLE_SBOM="$CLI_ENABLE_SBOM"
+[ -n "$CLI_GATHER_SBOM" ] && GATHER_SBOM="$CLI_GATHER_SBOM"
+[ -n "$CLI_GATHER_CVE" ] && GATHER_CVE="$CLI_GATHER_CVE"
+[ -n "$CLI_GATHER_LICNESE_PDF" ] && GATHER_LICNESE_PDF="$CLI_GATHER_LICNESE_PDF"
 
 # Generate ENV_CONTENT from individual variables
 BOLT_ENV_CONTENT="BOLT_REPO_SYNC_PARAMS=\"${BOLT_REPO_SYNC_PARAMS}\"
@@ -338,16 +352,20 @@ build_bolt_bitbake() {
 
     # Clone repository
     echo "Cloning $REPO_URL (branch: $VERSION)..."
-    if [ -d "$CLONE_DIR" ]; then
-        echo "Directory exists, removing..."
-        rm -rf "$CLONE_DIR"
-    fi
+#    if [ -d "$CLONE_DIR" ]; then
+#        echo "Directory exists, removing..."
+#        rm -rf "$CLONE_DIR"
+#    fi
 
+if [ ! -d "$CLONE_DIR" ]; then
+        echo "Cloning repository..."
     git clone --depth 1 --branch "$VERSION" "$REPO_URL" "$CLONE_DIR" || {
         echo "Git clone failed or interrupted"
         return 1
     }
-
+else
+    echo "Repository already available. Skipping clone."
+fi
     # Navigate to repo
     cd "$CLONE_DIR"
 
@@ -365,17 +383,50 @@ build_bolt_bitbake() {
             echo "Error: Failed to source setup-environment"
             return 1
         }
+
         # Enable SBOM generation via SPDX (optional)
-        if [ "${ENABLE_SBOM}" = "1" ]; then
+        if [ "${GATHER_SBOM}" = "true" ]; then
             echo "Enabling SBOM (SPDX) generation..."
-            if [ ! -f "conf/local.conf" ]; then
+
+            [ -f "conf/local.conf" ] || {
                 echo "Error: conf/local.conf not found after sourcing setup-environment"
                 return 1
-            fi
+            }
+
             cat >> conf/local.conf << 'EOF'
 INHERIT += "create-spdx"
-SPDX_PRETTY_PRINT = "1"
+SPDX_PRETTY = "1"
 SPDX_INCLUDE_SOURCES = "1"
+EOF
+        fi
+
+        # Enable CVE generation
+        if [ "${GATHER_CVE}" = "true" ]; then
+            echo "Enabling CVE generation..."
+
+            [ -f "conf/local.conf" ] || {
+                echo "Error: conf/local.conf not found after sourcing setup-environment"
+                return 1
+            }
+
+            cat >> conf/local.conf << 'EOF'
+INHERIT += "cve-check"
+EOF
+        fi
+
+        # Enable License PDF generation
+        if [ "${GATHER_LICNESE_PDF}" = "true" ]; then
+            echo "Enabling LICENSE PDF generation..."
+
+            [ -f "conf/local.conf" ] || {
+                echo "Error: conf/local.conf not found after sourcing setup-environment"
+                return 1
+            }
+
+            cat >> conf/local.conf << 'EOF'
+INHERIT += "license_create_manifest_pdf"
+LAYER_NAME = "bolt-package"
+GENERATE_LICENSE_MANIFEST = "1"
 EOF
         fi
     else
@@ -383,11 +434,11 @@ EOF
     fi
 
     # Build bolt pkg
-    echo "Run bitbake for $BOLT_MAKE_TARGET-bolt-image"
-    bitbake "${BOLT_MAKE_TARGET}-bolt-image" || {
-        echo "Error: bitbake ${BOLT_MAKE_TARGET}-bolt-image failed or interrupted"
-        return 1
-    }
+#    echo "Run bitbake for $BOLT_MAKE_TARGET-bolt-image"
+#    bitbake "${BOLT_MAKE_TARGET}-bolt-image" || {
+#        echo "Error: bitbake ${BOLT_MAKE_TARGET}-bolt-image failed or interrupted"
+#        return 1
+#    }
 
     # Build bolt-env first (this provides the bolt command)
     echo "Building bolt-env with bitbake..."
