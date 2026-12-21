@@ -382,13 +382,6 @@ EOF
         echo "Note: setup-environment script not found (may not be needed)"
     fi
 
-    # Build bolt pkg
-    echo "Run bitbake for $BOLT_MAKE_TARGET-bolt-image"
-    bitbake "${BOLT_MAKE_TARGET}-bolt-image" || {
-        echo "Error: bitbake ${BOLT_MAKE_TARGET}-bolt-image failed or interrupted"
-        return 1
-    }
-
     # Build bolt-env first (this provides the bolt command)
     echo "Building bolt-env with bitbake..."
     bitbake bolt-env || {
